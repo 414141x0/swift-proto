@@ -49,7 +49,13 @@ module CExecutors {
 }
 EOF
 
-    # Build CExecutors objects for swift-executors (-DEXEC_EMBEDDED replaces libswift_ConcurrencyDefaultExecutor.a!)
+    # Build hardened CSync object (-fbounds-safety -Wlifetime-safety -Wfunction-effects)
+    "$clang" -target "$triple" -isysroot "$sdk" -O2 \
+        -fbounds-safety -Wlifetime-safety -Wfunction-effects -ftrivial-auto-var-init=zero -Wall -Wextra -Werror \
+        -I "$ws/swift-sync/Sources/CSync/include" \
+        -c "$ws/swift-sync/Sources/CSync/csync.c" -o "$out/CSync.o"
+
+    # Build CExecutors objects for swift-executors (-DEXEC_EMBEDDED replaces libswift_ConcurrencyDefaultExecutor.a & libswiftEmbeddedPlatformMultiThreadedDarwin.a!)
     for cfile in platform.c runtime.c; do
         local obj="$out/CExecutors_${cfile%.c}.o"
         "$clang" -target "$triple" -isysroot "$sdk" -O2 -DEXEC_EMBEDDED \
@@ -69,12 +75,14 @@ EOF
         -strict-memory-safety
         -Xfrontend -sil-verify-none
         -I "$out"
+        -I "$ws/swift-sync/Sources/CSync/include"
         -I "$ws/swift-simd/Sources/CMatrix"
         -I "$ws/swift-parallel/Sources/CParallel"
         -I "$out/cexecutors"
     )
 
     local deps=(
+        "swift-sync:Sync"
         "swift-simd:SIMDKit"
         "swift-parallel:Parallel"
         "swift-executors:Executors"
@@ -92,7 +100,11 @@ EOF
         if [[ -f "$out/$m.o" && "$out/$m.o" -nt "$newest" ]]; then
             continue
         fi
-        "$swiftc" "${base_flags[@]}" -package-name "${pkg//-/_}" -parse-as-library -suppress-warnings \
+        local mod_extra=()
+        if [[ "$m" == "Sync" ]]; then
+            mod_extra=(-enable-experimental-feature RawLayout -enable-experimental-feature StaticExclusiveOnly -enable-experimental-feature BuiltinModule -enable-experimental-feature Extern -enable-upcoming-feature InternalImportsByDefault -enable-upcoming-feature NonisolatedNonsendingByDefault)
+        fi
+        "$swiftc" "${base_flags[@]}" "${mod_extra[@]}" -package-name "${pkg//-/_}" -parse-as-library -suppress-warnings \
             -module-name "$m" -emit-module -emit-module-path "$out/$m.swiftmodule" \
             -emit-object -o "$out/$m.o" "${files[@]}"
         print "$m ($target_os): ok"
@@ -125,16 +137,15 @@ sdk="/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Develo
     -enable-experimental-feature Embedded -enable-experimental-feature Lifetimes -enable-experimental-feature SafeInteropWrappers \
     -strict-memory-safety -warnings-as-errors -Xfrontend -sil-verify-none \
     -enable-upcoming-feature InternalImportsByDefault -enable-upcoming-feature NonisolatedNonsendingByDefault \
-    -I "$out" -I "$ws/swift-simd/Sources/CMatrix" -I "$ws/swift-parallel/Sources/CParallel" -I "$out/cexecutors" \
+    -I "$out" -I "$ws/swift-sync/Sources/CSync/include" -I "$ws/swift-simd/Sources/CMatrix" -I "$ws/swift-parallel/Sources/CParallel" -I "$out/cexecutors" \
     -parse-as-library -module-name ProtoTests \
     -emit-object -o "$out/ProtoTests.o" "$root/Sources/ProtoTests/main.swift"
 
 "$clang" -target arm64-apple-macos27.0 -isysroot "$sdk" -fuse-ld="$ld" \
-    "$out"/SIMDKit.o "$out"/Parallel.o "$out"/Executors.o "$out"/CExecutors_platform.o "$out"/CExecutors_runtime.o \
+    "$out"/CSync.o "$out"/Sync.o "$out"/SIMDKit.o "$out"/Parallel.o "$out"/Executors.o "$out"/CExecutors_platform.o "$out"/CExecutors_runtime.o \
     "$out"/GPU.o "$out"/Raster.o "$out"/PackedBits.o "$out"/ByteCodecs.o \
     "$out"/ProtoWire.o "$out"/ProtoRuntime.o "$out"/ProtoParallel.o "$out"/ProtoTests.o \
     "$TC/lib/swift/embedded/arm64-apple-macos/libswift_Concurrency.a" \
-    "$TC/lib/swift/embedded/arm64-apple-macos/libswiftEmbeddedPlatformMultiThreadedDarwin.a" \
     "$TC/lib/swift/embedded/arm64-apple-macos/libswiftUnicodeDataTables.a" \
     -Wl,-dead_strip -Wl,-dead_strip_dylibs -Wl,-x -Wl,-no_exported_symbols \
     -o "$out/ProtoTests"
