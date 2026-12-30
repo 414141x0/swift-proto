@@ -66,24 +66,17 @@ public enum ProtoEnvelope {
         let expectedLen = Int(expectedLen64)
         let body = envelope.extracting(pos..<envelope.count)
 
-        switch comp {
-        case .none:
-            let raw = [UInt8](capacity: body.count) { out in
-                for i in 0..<body.count { out.append(body[i]) }
+        let payload: [UInt8]
+        do throws(CodecError) {
+            payload = switch comp {
+            case .none: [UInt8](capacity: body.count) { for i in body.indices { $0.append(body[i]) } }
+            case .zlib: try Inflate.zlib(body, expecting: expectedLen, limit: expectedLen)
+            case .rawDeflate: try Inflate.raw(body, expecting: expectedLen, limit: expectedLen)
+            case .brotli: try Brotli.decompress(body, after: dictionary.span, expecting: expectedLen, limit: expectedLen)
             }
-            return (.none, raw)
-        case .zlib:
-            guard let inflated = try? Inflate.zlib(body, expecting: expectedLen) else { throw .compressionFailed }
-            return (.zlib, inflated)
-        case .rawDeflate:
-            guard let inflated = try? Inflate.raw(body, expecting: expectedLen) else { throw .compressionFailed }
-            return (.rawDeflate, inflated)
-        case .brotli:
-            guard let inflated = try? Brotli.decompress(body, after: dictionary.span, expecting: expectedLen, limit: maxUncompressedBytes) else {
-                throw .compressionFailed
-            }
-            return (.brotli, inflated)
-        }
+        } catch { throw .compressionFailed }
+        guard payload.count == expectedLen else { throw .compressionFailed }
+        return (comp, payload)
     }
 
     /// Serializes `message` in one reverse pass and compresses it into a ``ProtoEnvelope``.
@@ -100,9 +93,10 @@ public enum ProtoEnvelope {
     public static func decode<M: ProtoMessage>(
         _ type: M.Type = M.self,
         from envelope: borrowing Span<UInt8>,
-        dictionary: [UInt8] = []
+        dictionary: [UInt8] = [],
+        maxUncompressedBytes: Int = 256 * 1024 * 1024
     ) throws(ProtoError) -> M {
-        let (_, raw) = try unpack(envelope, dictionary: dictionary)
+        let (_, raw) = try unpack(envelope, dictionary: dictionary, maxUncompressedBytes: maxUncompressedBytes)
         return try M(serializedBytes: raw.span)
     }
 
@@ -130,6 +124,7 @@ public enum ProtoEnvelope {
         while pos < stream.count {
             let len64 = try Varint.decode64(from: stream, at: &pos)
             guard len64 <= UInt64(stream.count &- pos) else { throw .truncated }
+            guard pos &+ Int(len64) <= Int(UInt32.max) else { throw .bufferOverflow }
             let len = Int(len64)
             ranges.append(WireRange(offset: pos, length: len))
             pos &+= len

@@ -189,8 +189,7 @@ func testVarintsAndZigZag() {
     expect(decodedPacked == packedSrc, "NEON 1-byte + 2-byte + mixed packed varint decode exact")
 
     let v4 = SIMD4<UInt32>(3, 1, 4, 2)
-    expect(v4.inclusivePrefixSum() == SIMD4<UInt32>(3, 4, 8, 10), "SIMD4 inclusivePrefixSum")
-    expect(v4.exclusivePrefixSum() == SIMD4<UInt32>(0, 3, 4, 8), "SIMD4 exclusivePrefixSum")
+    expect(v4.runningSums == SIMD4<UInt32>(3, 4, 8, 10), "SIMD4 inclusivePrefixSum")
 
     print("PASS: Varint (CLZ O(1), 10-byte conformance, ZigZag, NEON 1B & 2B SIMD packed decode)")
 }
@@ -345,7 +344,7 @@ func testTableVMAndJSONAndEnvelopes() {
 
     arena.reset()
     let parsed = try! HyperParser.parse(bytes: wire.span, table: table, arena: &arena)
-    let jsonBytes = HyperJSON.encode(parsed, in: arena)
+    let jsonBytes = try! HyperJSON.encode(parsed, in: arena)
     expect(containsASCII(jsonBytes.span, "\"requestId\":\"1234567890123456\""), "Proto3 JSON 64-bit string")
     expect(containsASCII(jsonBytes.span, "\"rawDigest\":\"ASNFZ4mrze8=\""), "Proto3 JSON Base64SIMD")
     expect(containsASCII(jsonBytes.span, "\"coldTraceTag\":\"trace-cold-500\""), "Proto3 JSON camelCase")
@@ -387,7 +386,7 @@ func testTableVMAndJSONAndEnvelopes() {
 // MARK: - 5. Multi-Core Parallel + Executors (WorkerCheckout) + Real Throughput Benchmarks
 
 func testParallelAndBenchmarks() async {
-    ProtoBatch.installWorkStealingExecutor()
+    Executors.install()
 
     let count = 4000
     var messages: [TelemetryEvent] = []
@@ -514,8 +513,9 @@ private final class DoneSignal: Sendable {
         testTypedMessagesReverseAndUnknowns()
         testTableVMAndJSONAndEnvelopes()
 
+        // Embedded Swift 6.5 has no asynchronous `main`, and elsewhere `main` is on the main actor, where a task could never run while this waits.
         let done = DoneSignal()
-        Task {
+        Task { @concurrent in
             await testParallelAndBenchmarks()
             done.flag.store(true, ordering: .releasing)
         }

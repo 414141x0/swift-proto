@@ -131,6 +131,8 @@ public struct WireReader: ~Escapable {
     public mutating func readLengthDelimitedRange() throws(ProtoError) -> WireRange {
         let len64 = try readVarint64()
         guard len64 <= UInt64(bytes.count &- position) else { throw .truncated }
+        // Ranges have 32 bits.
+        guard position &+ Int(len64) <= Int(UInt32.max) else { throw .bufferOverflow }
         let len = Int(len64)
         let start = position
         position &+= len
@@ -237,6 +239,7 @@ public struct WireReader: ~Escapable {
     /// Captures the exact raw wire bytes (tag + payload) of an unknown field for lossless round-tripping.
     public mutating func captureUnknownField(tag: FieldTag, tagStartOffset: Int) throws(ProtoError) -> WireRange {
         try skipField(tag: tag)
+        guard position <= Int(UInt32.max) else { throw .bufferOverflow }
         return WireRange(offset: tagStartOffset, length: position &- tagStartOffset)
     }
 }

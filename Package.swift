@@ -1,11 +1,6 @@
-// swift-tools-version: 6.2
-// swift-proto — High-Performance Pure Embedded Swift Protocol Buffers Ecosystem
-// Built exclusively on our modular Swift libraries: SIMDKit, ByteCodecs, Parallel, Executors, GPU.
+// swift-tools-version: 6.4
 
-import Foundation
 import PackageDescription
-
-let useLocalDeps = ProcessInfo.processInfo.environment["USE_LOCAL_DEPS"] != nil
 
 let embeddedSettings: [SwiftSetting] = [
     .enableExperimentalFeature("Lifetimes"),
@@ -17,25 +12,17 @@ let embeddedSettings: [SwiftSetting] = [
 
 let package = Package(
     name: "swift-proto",
-    platforms: [.macOS(.v15), .iOS(.v18)],
+    platforms: [.macOS("27.0"), .iOS("27.0"), .tvOS("27.0"), .visionOS("27.0")],
     products: [
         .library(name: "ProtoWire", targets: ["ProtoWire"]),
         .library(name: "ProtoRuntime", targets: ["ProtoRuntime"]),
         .library(name: "ProtoParallel", targets: ["ProtoParallel"]),
-        .executable(name: "ProtoTests", targets: ["ProtoTests"]),
     ],
-    dependencies: useLocalDeps ? [
-        .package(path: "../swift-simd"),
-        .package(path: "../swift-cg"),
-        .package(path: "../swift-parallel"),
-        .package(path: "../swift-executors"),
-        .package(path: "../swift-gpu"),
-    ] : [
-        .package(url: "https://github.com/414141x0/swift-simd.git", branch: "main"),
-        .package(url: "https://github.com/414141x0/swift-cg.git", branch: "main"),
-        .package(url: "https://github.com/414141x0/swift-parallel.git", branch: "main"),
-        .package(url: "https://github.com/414141x0/swift-executors.git", branch: "main"),
-        .package(url: "https://github.com/414141x0/swift-gpu.git", branch: "main"),
+    dependencies: [
+        .package(url: "https://github.com/414141x0/swift-simd.git", .upToNextMinor(from: "0.6.0")),
+        .package(url: "https://github.com/414141x0/swift-cg.git", .upToNextMinor(from: "0.4.4")),
+        .package(url: "https://github.com/414141x0/swift-parallel.git", .upToNextMinor(from: "0.2.0")),
+        .package(url: "https://github.com/414141x0/swift-executors.git", .upToNextMinor(from: "0.2.0")),
     ],
     targets: [
         .target(
@@ -61,7 +48,6 @@ let package = Package(
                 "ProtoRuntime",
                 .product(name: "Parallel", package: "swift-parallel"),
                 .product(name: "Executors", package: "swift-executors"),
-                .product(name: "GPU", package: "swift-gpu"),
             ],
             swiftSettings: embeddedSettings
         ),
@@ -76,5 +62,6 @@ let package = Package(
             ],
             swiftSettings: embeddedSettings
         ),
+        .testTarget(name: "ProtoRuntimeTests", dependencies: ["ProtoRuntime", "ProtoWire"], swiftSettings: embeddedSettings),
     ]
 )
