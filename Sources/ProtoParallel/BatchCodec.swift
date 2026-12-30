@@ -1,44 +1,14 @@
-// BatchCodec.swift — Multi-core parallel Protocol Buffers batch decoding, encoding,
-// broker-grade schema validation, and columnar projection powered by `swift-parallel`,
-// `swift-executors`, and per-worker zero-contention `WorkerCheckout` arenas.
+// Streams of messages, on all cores.
 
-public import Executors
+import Executors
 public import Parallel
 public import ProtoRuntime
 public import ProtoWire
 
-/// Multi-core Protocol Buffers batch processing built on `swift-parallel` and `swift-executors`.
-///
-/// Combines:
-/// - **Linear frame indexing** (`ProtoEnvelope.indexDelimitedStream`)
-/// - **Per-worker zero-contention `WorkerCheckout<SlabArena>` & `WorkerCheckout<ReverseWireWriter>`**
-///   so workers recycle warm L1/L2 arenas with zero heap allocation per message
-/// - **Dynamic range stealing** via `swift-parallel`'s `Range<Int>.concurrentMap`
+/// Reads and writes streams of messages, each with its length in front, on all cores.
 public enum ProtoBatch {
-    /// Per-worker cache-line-isolated reusable `SlabArena` desk.
-    private static let workerArenas = WorkerCheckout { SlabArena(capacity: 32 * 1024) }
-
-    /// Per-worker cache-line-isolated reusable `ReverseWireWriter` desk.
+    /// One for each worker, so they don't need memory for each message.
     private static let workerWriters = WorkerCheckout { ReverseWireWriter(initialCapacity: 4096) }
-
-    /// Installs `swift-executors`'s work-stealing thread pool for Swift concurrency tasks,
-    /// optionally capping the fast-core worker count.
-    public static func installWorkStealingExecutor(workerLimit: Int? = nil) {
-        Executors.install()
-        if let workerLimit {
-            Executors.limit = workerLimit
-        }
-    }
-
-    /// Restores the default system task executor.
-    public static func uninstallWorkStealingExecutor() {
-        Executors.uninstall()
-    }
-
-    /// Current worker telemetry from `swift-executors` (completed jobs, steals, wakeups).
-    public static var executorCounts: Executors.Counts {
-        Executors.counts
-    }
 
     /// Decodes a length-delimited Protobuf stream (`varint(len) || payload`) into typed messages
     /// concurrently across `workers` CPU cores via `Parallel` (`Range<Int>.concurrentMap`).

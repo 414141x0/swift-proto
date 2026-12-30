@@ -21,7 +21,7 @@ public struct ProtoTimestamp: ProtoMessage, Hashable, Sendable {
     }
 
     public init(seconds: Int64, nanos: Int32 = 0) throws(ProtoError) {
-        guard nanos >= 0 && nanos < 1_000_000_000 else { throw .invalidWellKnownValue }
+        guard nanos >= 0 && nanos < 1_000_000_000, Self.seconds ~= seconds else { throw .invalidWellKnownValue }
         self.seconds = seconds
         self.nanos = nanos
         self.unknownFields = UnknownFieldStorage()
@@ -47,8 +47,12 @@ public struct ProtoTimestamp: ProtoMessage, Hashable, Sendable {
         if seconds != 0 { writer.writeInt64(seconds, fieldNumber: 1) }
     }
 
-    /// Formats as canonical RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SS[.fff]Z`) using Howard Hinnant's civil algorithm.
-    public var rfc3339String: String {
+    /// The years from 1 to 9999.
+    private static let seconds: ClosedRange<Int64> = -62_135_596_800...253_402_300_799
+
+    /// Such as `2026-12-30T08:00:00.250Z`, or nil if it isn't in the years from 1 to 9999.
+    public var rfc3339String: String? {
+        guard Self.seconds ~= seconds, 0..<1_000_000_000 ~= nanos else { return nil }
         let daySec: Int64 = 86_400
         var days = seconds / daySec
         var rem = seconds % daySec

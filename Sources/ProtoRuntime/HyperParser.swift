@@ -133,7 +133,7 @@ public enum HyperParser {
             }
             let kind = op.kind
             if op.isRepeated && kind.isPackable && tag.wireType == .lengthDelimited {
-                _ = try reader.readLengthDelimitedRange()
+                try validatePacked(try reader.readBytesSpan(), kind)
                 presence.set(bit: op.slotIndex)
                 continue
             }
@@ -155,6 +155,16 @@ public enum HyperParser {
             presence.set(bit: op.slotIndex)
         }
         return presence.populatedCount
+    }
+
+    private static func validatePacked(_ values: Span<UInt8>, _ kind: FieldKind) throws(ProtoError) {
+        switch kind.wireType {
+        case .fixed32: guard values.count & 3 == 0 else { throw .truncated }
+        case .fixed64: guard values.count & 7 == 0 else { throw .truncated }
+        default:
+            var at = 0
+            while at < values.count { _ = try Varint.decode64(from: values, at: &at) }
+        }
     }
 
     /// Zero-allocation, zero-ARC single-field scalar projection directly from wire bytes.

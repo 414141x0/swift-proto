@@ -99,19 +99,23 @@ public struct FieldDescriptor: Equatable, Hashable, Sendable {
     public let jsonName: String
     public let kind: FieldKind
     public let isRepeated: Bool
+    /// What is in a message, for ``HyperJSON``. Without it the field can only be read as bytes.
+    public let fields: [FieldDescriptor]
 
     public init(
         number: UInt32,
         name: String,
         jsonName: String? = nil,
         kind: FieldKind,
-        isRepeated: Bool = false
+        isRepeated: Bool = false,
+        fields: [FieldDescriptor] = []
     ) {
         self.number = number
         self.name = name
         self.jsonName = jsonName ?? Self.toLowerCamelCase(name)
         self.kind = kind
         self.isRepeated = isRepeated
+        self.fields = fields
     }
 
     /// Converts Protobuf `snake_case` field names into canonical Proto3 `lowerCamelCase` JSON names.
@@ -196,7 +200,8 @@ public struct CompiledTable: Sendable {
     /// Original field descriptors indexed by `slotIndex` (for JSON / reflection / diagnostics).
     public let slotDescriptors: [FieldDescriptor]
     /// Mapping from `fieldNumber` → `slotIndex` for fast typed getters.
-    private let numberToOp: [UInt32: FieldOp]
+    /// The tables of the messages in it, by slot.
+    let nested: [Int: CompiledTable]
 
     /// Compiles `schema` into a hot/cold split parser table.
     ///
@@ -236,7 +241,7 @@ public struct CompiledTable: Sendable {
 
         var hot = [FieldOp](repeating: .empty, count: Int(maxHot) &+ 1)
         var cold: [FieldOp] = []
-        var map: [UInt32: FieldOp] = [:]
+        var nested: [Int: CompiledTable] = [:]
 
         for (slotIdx, desc) in ordered.enumerated() {
             let isHot = desc.number <= maxHot
@@ -252,7 +257,10 @@ public struct CompiledTable: Sendable {
             } else {
                 cold.append(op)
             }
-            map[desc.number] = op
+            if !desc.fields.isEmpty {
+                guard desc.kind == .message else { throw .invalidSchema }
+                nested[slotIdx] = try compile(MessageSchema(desc.name, fields: desc.fields), hotLimit: hotLimit)
+            }
         }
         cold.sort { $0.fieldNumber < $1.fieldNumber }
 
@@ -263,7 +271,7 @@ public struct CompiledTable: Sendable {
             hotOps: hot,
             coldOps: cold,
             slotDescriptors: ordered,
-            numberToOp: map
+            nested: nested
         )
     }
 
@@ -288,10 +296,5 @@ public struct CompiledTable: Sendable {
             if op.fieldNumber < fieldNumber { lo = mid &+ 1 } else { hi = mid &- 1 }
         }
         return .empty
-    }
-
-    /// Looks up the compiled instruction for `fieldNumber` by dictionary (used by accessors/JSON).
-    public func op(for fieldNumber: UInt32) -> FieldOp? {
-        numberToOp[fieldNumber]
     }
 }
