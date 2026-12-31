@@ -33,9 +33,43 @@ import Testing
     }
     @Test func `what isn't right is refused`() {
         for json in ["", "{", "{}x", #"{"small":1,}"#, #"{"small":-1}"#, #"{"small":4294967296}"#, #"{"small":1.5}"#, #"{"small":01}"#, #"{"small":0x1}"#, #"{"small":"1 "}"#, #"{"small":1,"small":2}"#, #"{"aFloat":1e39}"#, #"{"aDouble":1e999}"#, #"{"aDouble":nan}"#,
-                     #"{"text":"\ud83d"}"#, #"{"text":"\x"}"#, "{\"text\":\"\n\"}", #"{"text":1}"#, #"{"nobody":[1 2]}"#, #"{"nobody":tru}"#, #"{"unknownInside":{}}"#, #"{"nobody":"# + String(repeating: "[", count: 100_000)] {
+                     #"{"text":"\ud83d"}"#, #"{"text":"\x"}"#, "{\"text\":\"\n\"}", #"{"text":1}"#, #"{"nobody":[1 2]}"#, #"{"nobody":tru}"#, #"{"unknownInside":{}}"#, #"{"inside":{}}"#, #"{"inside":[[]]}"#, #"{"inside":[null]}"#, #"{"aFloat":"nan"}"#, #"{"aDouble":" 1"}"#, #"{"aDouble":true}"#, "[]", "1", "null", #"{"nobody":"# + String(repeating: "[", count: 100_000)] {
             #expect(throws: ProtoError.self, "\(json.prefix(60))") { _ = try back(json) }
         }
+    }
+    @Test func `whole numbers are never rounded`() throws {
+        for number in ["9007199254740993.0", "9007199254740993", "\"9007199254740993\"", "9.007199254740993e15", "90071992547409930e-1"] {
+            let same = try back(#"{"large":"# + number + "}")
+            #expect(same == #"{"large":"9007199254740993"}"#)
+        }
+        #expect(throws: ProtoError.self) { _ = try back(#"{"large":9007199254740993.5}"#) }
+    }
+    @Test func `any message comes back`() throws {
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<5000 {
+            var writer = ReverseWireWriter(initialCapacity: 64)
+            writer.writeSInt64(Int64(bitPattern: random.next()), fieldNumber: 5)
+            writer.writeVarint(UInt64(random.next() as UInt32), fieldNumber: 4)
+            writer.writeString(String(String.UnicodeScalarView((0..<Int.random(in: 1...20)).compactMap { _ in Unicode.Scalar(UInt32.random(in: 1...0x400)) })), fieldNumber: 3)
+            let d = Double(bitPattern: random.next()), f = Float(bitPattern: random.next())
+            writer.writeDouble(d.isFinite ? d : 1, fieldNumber: 2)
+            writer.writeFloat(f.isFinite ? f : 1, fieldNumber: 1)
+            let wire = writer.finish()
+            var arena = SlabArena()
+            let json = try HyperJSON.encode(try HyperParser.parse(bytes: wire.span, table: table, arena: &arena), in: arena)
+            // It turns the order around, so twice gives the same.
+            let once = try HyperJSON.decodeToWire(json.span, table: table)
+            var second = SlabArena()
+            let again = try HyperJSON.encode(try HyperParser.parse(bytes: once.span, table: table, arena: &second), in: second)
+            #expect(json == again)
+            #expect(once.count == wire.count && Set(once) == Set(wire))
+        }
+    }
+    @Test func `text that isn't UTF-8 can't be JSON`() throws {
+        // From the wire anything can come, but no message comes of this.
+        let wire: [UInt8] = [26, 2, 0x61, 0xFF]
+        #expect(throws: ProtoError.invalidUTF8) { var arena = SlabArena(); _ = try HyperParser.parse(bytes: wire.span, table: table, arena: &arena) }
+        #expect(throws: ProtoError.self) { _ = try HyperJSON.decodeToWire(([UInt8](#"{"text":""#.utf8) + [0xFF, 0x22, 0x7D]).span, table: table) }
     }
     @Test func `checking looks into packed lists`() throws {
         let table = try CompiledTable.compile(MessageSchema("Lists") { FieldDescriptor(number: 1, name: "a", kind: .uint32, isRepeated: true); FieldDescriptor(number: 2, name: "b", kind: .float, isRepeated: true) })

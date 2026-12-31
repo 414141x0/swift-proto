@@ -19,7 +19,7 @@ print 'module CExecutors { header "cexecutors.h" }' > $out/module.modulemap
 cp $executors/Sources/CExecutors/include/cexecutors.h $out
 for f in platform runtime; do xcrun clang -target $target -O2 -DEXEC_EMBEDDED -I $out -c $executors/Sources/CExecutors/$f.c -o $out/$f.o; done
 failed=0
-for m in SIMDKit Parallel Raster PackedBits ByteCodecs Executors ProtoWire ProtoRuntime ProtoParallel ProtoTests; do
+for m in SIMDKit JSON Parallel Raster PackedBits ByteCodecs Executors ProtoWire ProtoRuntime ProtoParallel ProtoTests; do
     sources=($root/Sources/$m(N) $root/.build/checkouts/*/Sources/$m(N))
     if $swiftc $flags -module-name $m -emit-module -emit-module-path $out/$m.swiftmodule -emit-object -o $out/$m.o $sources[1]/**/*.swift 2> $out/log; then
         print "$m: ok ($(stat -f %z $out/$m.o) bytes)"

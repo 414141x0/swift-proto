@@ -19,7 +19,8 @@ let package = Package(
         .library(name: "ProtoParallel", targets: ["ProtoParallel"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/414141x0/swift-simd.git", .upToNextMinor(from: "0.6.0")),
+        .package(url: "https://github.com/414141x0/swift-simd.git", .upToNextMinor(from: "0.6.2")),
+        .package(url: "https://github.com/414141x0/swift-json.git", .upToNextMinor(from: "0.2.0")),
         .package(url: "https://github.com/414141x0/swift-cg.git", .upToNextMinor(from: "0.4.4")),
         .package(url: "https://github.com/414141x0/swift-parallel.git", .upToNextMinor(from: "0.2.0")),
         .package(url: "https://github.com/414141x0/swift-executors.git", .upToNextMinor(from: "0.2.0")),
@@ -36,7 +37,7 @@ let package = Package(
             name: "ProtoRuntime",
             dependencies: [
                 "ProtoWire",
-                .product(name: "SIMDKit", package: "swift-simd"),
+                .product(name: "JSON", package: "swift-json"),
                 .product(name: "ByteCodecs", package: "swift-cg"),
             ],
             swiftSettings: embeddedSettings

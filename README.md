@@ -48,16 +48,16 @@ let same = try HyperJSON.decodeToWire(json.span, table: table)
 
 | Module | What it has |
 | --- | --- |
-| `ProtoWire` | Reading and writing single values, lists of numbers with SIMD, Base64 |
+| `ProtoWire` | Reading and writing single values, lists of numbers with SIMD |
 | `ProtoRuntime` | Messages, schemas, JSON, times and durations, and `ProtoEnvelope`, which packs messages with zlib or Brotli |
 | `ProtoParallel` | `ProtoBatch`, which reads, writes and checks streams of messages on all cores |
 
-What comes from outside can't crash it, and an envelope never unpacks to more than you allow. Enums are numbers in the JSON, names of enums aren't known, and the well-known types have no JSON of their own. There is no generator for `.proto` files. A message or a stream can have 4 GB.
+What comes from outside can't crash it, and an envelope never unpacks to more than you allow. Enums are numbers in the JSON, names of enums aren't known, a map is the list of its entries, and the well-known types have no JSON of their own. There is no generator for `.proto` files. A message or a stream can have 4 GB.
 
 ## Add it
 
 ```swift
-.package(url: "https://github.com/414141x0/swift-proto.git", .upToNextMinor(from: "0.1.0"))
+.package(url: "https://github.com/414141x0/swift-proto.git", .upToNextMinor(from: "0.2.0"))
 ```
 
 Needs Swift 6.4 and macOS, iOS, tvOS or visionOS 27. `swift test` runs the tests, `Tools/audit.sh` builds everything as Embedded Swift.

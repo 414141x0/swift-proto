@@ -194,35 +194,19 @@ func testVarintsAndZigZag() {
     print("PASS: Varint (CLZ O(1), 10-byte conformance, ZigZag, NEON 1B & 2B SIMD packed decode)")
 }
 
-// MARK: - 2. Pure-SIMD NEON Base64 (vqtbl1q_u8 + vqtbl4q_u8)
+// MARK: - 2. Base64 of bytes in JSON
 
-func testBase64SIMD() {
-    let vectors: [(String, String)] = [
-        ("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"),
-        ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy"),
-    ]
-    for (plain, expectedB64) in vectors {
-        let enc = Base64SIMD.encode(plain.utf8Span.span)
-        expect(String(decoding: enc, as: UTF8.self) == expectedB64, "Base64SIMD encode '\(plain)'")
-        let dec = try! Base64SIMD.decode(enc.span)
-        expect(String(decoding: dec, as: UTF8.self) == plain, "Base64SIMD decode '\(expectedB64)'")
+func testJSONBytes() {
+    let table = try! CompiledTable.compile(MessageSchema("Bytes") { FieldDescriptor(number: 1, name: "b", kind: .bytes) })
+    for (text, bytes) in [("Zg==", [102]), ("Zg", [102]), ("-_8", [251, 255]), ("+/8=", [251, 255])] as [(String, [UInt8])] {
+        let wire = try? HyperJSON.decodeToWire("{\"b\":\"\(text)\"}".utf8Span.span, table: table)
+        expect(wire == [10, UInt8(bytes.count)] + bytes, "Base64 '\(text)'")
     }
-
-    for size in [15, 16, 17, 63, 64, 65, 1021, 1022, 1023, 1024] {
-        var raw: [UInt8] = []
-        raw.reserveCapacity(size)
-        for i in 0..<size { raw.append(UInt8(truncatingIfNeeded: i &* 37 &+ 13)) }
-        let enc = Base64SIMD.encode(raw.span)
-        let dec = try! Base64SIMD.decode(enc.span)
-        expect(dec == raw, "Base64SIMD round-trip size=\(size)")
-    }
-
-    let bad = "AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAA"
     var caughtBad = false
-    do { _ = try Base64SIMD.decode(bad.utf8Span.span) } catch .invalidBase64 { caughtBad = true } catch {}
-    expect(caughtBad, "Base64SIMD rejects invalid byte in 16-byte SIMD block")
+    do { _ = try HyperJSON.decodeToWire("{\"b\":\"AAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAA\"}".utf8Span.span, table: table) } catch .invalidBase64 { caughtBad = true } catch {}
+    expect(caughtBad, "Base64 rejects what is no letter")
 
-    print("PASS: NEON Base64SIMD (pure-SIMD vqtbl1q_u8 + vqtbl4q_u8 encode & decode)")
+    print("PASS: Base64 of bytes in JSON, both kinds of letters, with padding and without")
 }
 
 // MARK: - 3. Typed ProtoMessage, Reverse vs Forward, Open Enums, Unknowns
@@ -346,7 +330,7 @@ func testTableVMAndJSONAndEnvelopes() {
     let parsed = try! HyperParser.parse(bytes: wire.span, table: table, arena: &arena)
     let jsonBytes = try! HyperJSON.encode(parsed, in: arena)
     expect(containsASCII(jsonBytes.span, "\"requestId\":\"1234567890123456\""), "Proto3 JSON 64-bit string")
-    expect(containsASCII(jsonBytes.span, "\"rawDigest\":\"ASNFZ4mrze8=\""), "Proto3 JSON Base64SIMD")
+    expect(containsASCII(jsonBytes.span, "\"rawDigest\":\"ASNFZ4mrze8=\""), "Proto3 JSON Base64")
     expect(containsASCII(jsonBytes.span, "\"coldTraceTag\":\"trace-cold-500\""), "Proto3 JSON camelCase")
 
     let roundTripWire = try! HyperJSON.decodeToWire(jsonBytes.span, table: table)
@@ -432,22 +416,6 @@ func testParallelAndBenchmarks() async {
     let ids = try! await ProtoBatch.projectScalarField(stream: stream, table: eventTable, fieldNumber: 1)
     expect(ids.count == count && ids[0] == 10_000 && ids[count - 1] == UInt64(10_000 + count - 1), "Columnar scalar projection")
 
-    var raw1M = [UInt8](repeating: 0, count: 1_048_576)
-    for i in 0..<raw1M.count { raw1M[i] = UInt8(truncatingIfNeeded: i &* 17 &+ 3) }
-    var b64Buf = [UInt8](repeating: 0, count: Base64SIMD.encodedLength(for: raw1M.count))
-    // Warm up once, then measure steady-state NEON encodeInto (zero allocation) & decode throughput!
-    do { var ms = b64Buf.mutableSpan; Base64SIMD.encodeInto(raw1M.span, destination: &ms) }
-    let b64EncSec = measureSeconds {
-        for _ in 0..<4 {
-            var ms = b64Buf.mutableSpan
-            Base64SIMD.encodeInto(raw1M.span, destination: &ms)
-        }
-    }
-    _ = try! Base64SIMD.decode(b64Buf.span)
-    let b64DecSec = measureSeconds {
-        for _ in 0..<4 { _ = try! Base64SIMD.decode(b64Buf.span) }
-    }
-
     var bigVarints: [UInt32] = []
     bigVarints.reserveCapacity(262_144)
     for i in 0..<262_144 { bigVarints.append(UInt32(200 + (i & 0x1FFF))) }
@@ -494,8 +462,6 @@ func testParallelAndBenchmarks() async {
     print("  Parallel ReverseEncode:    \(mbps(stream.count, encSec)) MB/s")
     print("  Parallel TypedDecode:      \(mbps(stream.count, decSec)) MB/s")
     print("  Parallel HyperVM Validate: \(mbps(stream.count, valSec)) MB/s (\(validatedFields) fields)")
-    print("  NEON Base64SIMD Encode:    \(mbps(raw1M.count * 4, b64EncSec)) MB/s")
-    print("  NEON Base64SIMD Decode:    \(mbps(b64Buf.count * 4, b64DecSec)) MB/s")
     print("  NEON 1-Byte PackedVarint:  \(mbps(smallVarints.count, v1Sec)) MB/s (524,288 ints)")
     print("  NEON 2-Byte PackedVarint:  \(mbps(vSlice.count, vSec)) MB/s (262,144 ints)")
     print("  SIMDKit 64B countBytes:    \(mbps(smallVarints.count * 8, countSec)) MB/s")
@@ -509,7 +475,7 @@ private final class DoneSignal: Sendable {
 @main struct ProtoTestsRunner {
     static func main() {
         testVarintsAndZigZag()
-        testBase64SIMD()
+        testJSONBytes()
         testTypedMessagesReverseAndUnknowns()
         testTableVMAndJSONAndEnvelopes()
 
