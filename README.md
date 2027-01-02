@@ -57,7 +57,7 @@ What comes from outside can't crash it, and an envelope never unpacks to more th
 ## Add it
 
 ```swift
-.package(url: "https://github.com/414141x0/swift-proto.git", .upToNextMinor(from: "0.2.0"))
+.package(url: "https://github.com/414141x0/swift-proto.git", .upToNextMinor(from: "0.2.1"))
 ```
 
 Needs Swift 6.4 and macOS, iOS, tvOS or visionOS 27. `swift test` runs the tests, `Tools/audit.sh` builds everything as Embedded Swift.
